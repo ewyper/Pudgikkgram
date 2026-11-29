@@ -159,7 +159,7 @@ void ArchivePudgikkgramText(
 	record.insert(u"text"_q, text);
 	records.append(record);
 	while (records.size() > 1000) {
-		records.removeFirst();
+		records.removeAt(0);
 	}
 
 	QSaveFile output(path);
