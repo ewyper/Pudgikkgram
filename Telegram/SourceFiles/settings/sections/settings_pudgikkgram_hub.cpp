@@ -15,6 +15,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/vertical_layout.h"
 #include "styles/style_menu_icons.h"
 
+#include <QDesktopServices>
+#include <QDir>
+#include <QStandardPaths>
+#include <QUrl>
+
 namespace Settings {
 namespace {
 
@@ -121,6 +126,18 @@ const auto kMeta = BuildHelper({
 		u"Keep previous versions of edited messages"_q,
 		"pudgikkgram.history.edit_versions",
 		{ u"edit"_q, u"history"_q, u"versions"_q });
+	builder.addButton({
+		.id = u"pudgikkgram/open_archive"_q,
+		.title = rpl::single(u"Open local message archive folder"_q),
+		.onClick = [] {
+			const auto directory = QStandardPaths::writableLocation(
+				QStandardPaths::AppDataLocation)
+				+ u"/Pudgikkgram"_q;
+			QDir().mkpath(directory);
+			QDesktopServices::openUrl(QUrl::fromLocalFile(directory));
+		},
+		.keywords = { u"archive"_q, u"deleted"_q, u"history"_q },
+	});
 
 	builder.addDivider();
 	builder.addSubsectionTitle(rpl::single(
@@ -159,9 +176,10 @@ const auto kMeta = BuildHelper({
 		{ u"lock"_q, u"password"_q, u"security"_q });
 
 	builder.addDividerText(rpl::single(
-		u"Important: these switches currently store your preferences only. "
-		u"They do not yet change Telegram network behavior or retain deleted "
-		u"content. Feature engines will be connected in follow-up changes."_q));
+		u"Message text is archived locally when the matching history option "
+		u"is enabled. Media files are not copied yet. Other privacy and "
+		u"automation switches remain preferences until their protocol "
+		u"integrations are implemented."_q));
 });
 
 const SectionBuildMethod kPudgikkgramHubSection = kMeta.build;
