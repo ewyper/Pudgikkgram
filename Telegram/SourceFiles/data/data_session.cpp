@@ -96,6 +96,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/random.h"
 #include "spellcheck/spellcheck_highlight_syntax.h"
 
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QStandardPaths>
+
 namespace Data {
 namespace {
 
@@ -103,6 +111,64 @@ constexpr auto kNextForUpgradeGiftTimeout = 5 * crl::time(1000);
 constexpr auto kMaxServiceNotificationMessageSize = 4096;
 
 using ViewElement = HistoryView::Element;
+
+// Pudgikkgram keeps a small, text-only local archive. Media bytes, ephemeral
+// messages and protected content are deliberately not copied.
+void ArchivePudgikkgramText(
+		not_null<HistoryItem*> item,
+		const char *preference,
+		const QString &reason) {
+	if (!Core::App().settings().readPref<bool>(preference, false)
+		|| !item->isRegular()
+		|| item->isEphemeral()) {
+		return;
+	}
+	const auto text = item->originalText().text;
+	if (text.isEmpty()) {
+		return;
+	}
+
+	const auto root = QStandardPaths::writableLocation(
+		QStandardPaths::AppDataLocation);
+	if (root.isEmpty()) {
+		return;
+	}
+	const auto directory = root + u"/Pudgikkgram"_q;
+	if (!QDir().mkpath(directory)) {
+		return;
+	}
+	const auto path = directory + u"/message-history.json"_q;
+	auto records = QJsonArray();
+	{
+		QFile input(path);
+		if (input.open(QIODevice::ReadOnly)) {
+			const auto parsed = QJsonDocument::fromJson(input.readAll());
+			if (parsed.isArray()) {
+				records = parsed.array();
+			}
+		}
+	}
+
+	auto record = QJsonObject();
+	record.insert(u"peer_id"_q, QString::number(
+		item->history()->peer->id));
+	record.insert(u"message_id"_q, QString::number(item->id));
+	record.insert(u"message_date"_q, qint64(item->date()));
+	record.insert(u"captured_at"_q, qint64(base::unixtime::now()));
+	record.insert(u"reason"_q, reason);
+	record.insert(u"text"_q, text);
+	records.append(record);
+	while (records.size() > 1000) {
+		records.removeAt(0);
+	}
+
+	QSaveFile output(path);
+	if (output.open(QIODevice::WriteOnly)) {
+		output.write(QJsonDocument(records).toJson(
+			QJsonDocument::Indented));
+		output.commit();
+	}
+}
 
 // s: box 100x100
 // m: box 320x320
@@ -3100,6 +3166,10 @@ void Session::updateEditedMessage(const MTPMessage &data) {
 	if (existing->isLocalUpdateMedia() && data.type() == mtpc_message) {
 		updateExistingMessage(data.c_message());
 	}
+	ArchivePudgikkgramText(
+		existing,
+		"pudgikkgram.history.edit_versions",
+		u"edited"_q);
 	data.match([](const MTPDmessageEmpty &) {
 	}, [&](const MTPDmessageService &data) {
 		existing->applyEdition(data);
@@ -3383,6 +3453,10 @@ void Session::processMessagesDeleted(
 		const auto i = list ? list->find(messageId.v) : Messages::iterator();
 		if (list && i != list->end()) {
 			const auto history = i->second->history();
+			ArchivePudgikkgramText(
+				i->second,
+				"pudgikkgram.history.keep_deleted",
+				u"deleted"_q);
 			toDestroy.push_back(i->second);
 			historiesToCheck.emplace(history);
 		} else if (affected) {
@@ -3409,6 +3483,10 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 	for (const auto &messageId : data) {
 		if (const auto item = nonChannelMessage(messageId.v)) {
 			const auto history = item->history();
+			ArchivePudgikkgramText(
+				item,
+				"pudgikkgram.history.keep_deleted",
+				u"deleted"_q);
 			toDestroy.push_back(item);
 			historiesToCheck.emplace(history);
 		}
